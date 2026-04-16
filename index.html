@@ -1,0 +1,532 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>QA Part Verification System</title>
+    <!-- นำเข้า Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- นำเข้าไลบรารีอ่าน Barcode/QR Code ผ่านกล้อง -->
+    <script src="https://unpkg.com/html5-qrcode"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+Thai:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+    <style>
+        body { font-family: 'Noto Sans Thai', sans-serif; background-color: #f3f4f6; }
+        .spinner {
+            border: 3px solid rgba(0, 0, 0, 0.1); width: 20px; height: 20px; border-radius: 50%;
+            border-left-color: #fff; animation: spin 1s linear infinite; display: inline-block; vertical-align: middle;
+        }
+        @keyframes spin { 0% { transform: rotate(0deg); } 100% { transform: rotate(360deg); } }
+    </style>
+</head>
+<body class="flex items-center justify-center min-h-screen p-4">
+
+    <div class="bg-white rounded-2xl shadow-xl w-full max-w-2xl overflow-hidden border border-gray-200 relative">
+        <div class="bg-blue-600 text-white p-6 text-center">
+            <h1 class="text-2xl font-bold">ระบบตรวจสอบ Marking Code (สำหรับ QA)</h1>
+            <p class="text-blue-100 mt-1 text-sm">ค้นหาข้อมูลแบบเรียลไทม์จาก Google Sheets</p>
+        </div>
+
+        <div class="p-8">
+            <div class="flex flex-col md:flex-row gap-4">
+                <div class="flex-grow">
+                    <label for="partInput" class="block text-sm font-semibold text-gray-700 mb-1">Part No. (รหัสชิ้นงาน)</label>
+                    <div class="flex gap-2">
+                        <input type="text" id="partInput" 
+                            class="w-full px-4 py-3 text-lg border-2 border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500 transition-colors"
+                            placeholder="สแกนหรือพิมพ์ Part No. ที่นี่..."
+                            autocomplete="off">
+                        
+                        <!-- ปุ่มเปิดกล้องสแกน (ใหม่) -->
+                        <button onclick="openScanner()" class="px-4 py-3 bg-gray-800 hover:bg-gray-900 text-white rounded-lg shadow transition-colors flex items-center justify-center shrink-0" title="ใช้กล้องสแกน">
+                            <svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 9a2 2 0 012-2h.93a2 2 0 001.664-.89l.812-1.22A2 2 0 0110.07 4h3.86a2 2 0 011.664.89l.812 1.22A2 2 0 0018.07 7H19a2 2 0 012 2v9a2 2 0 01-2 2H5a2 2 0 01-2-2V9z" />
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 13a3 3 0 11-6 0 3 3 0 016 0z" />
+                            </svg>
+                        </button>
+                    </div>
+                </div>
+                <div class="flex items-end">
+                    <button id="searchBtn" onclick="searchPart()"
+                        class="w-full md:w-auto px-8 py-3 bg-blue-600 hover:bg-blue-700 disabled:bg-blue-300 text-white font-bold rounded-lg shadow-md transition-colors focus:outline-none focus:ring-2 focus:ring-blue-500 flex items-center justify-center gap-2 min-w-[120px]">
+                        <span id="searchBtnText">ตรวจสอบ</span>
+                    </button>
+                </div>
+            </div>
+
+            <!-- ข้อความแจ้งเตือน -->
+            <div id="errorMessage" class="hidden mt-4 p-5 bg-red-50 border border-red-200 rounded-lg">
+                <div class="flex items-center gap-2 text-red-700">
+                    <svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6 flex-shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4m0 4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
+                    </svg>
+                    <span id="errorText" class="font-bold">ไม่พบข้อมูล Part No. นี้ในระบบ</span>
+                </div>
+                <!-- ปุ่มเพิ่มข้อมูล -->
+                <div id="addNewPartBox" class="mt-4 pt-4 border-t border-red-200 hidden">
+                    <p class="text-sm text-red-700 mb-2">ไม่พบ <span id="newPartNoLabel" class="font-bold"></span> ในฐานข้อมูล ต้องการเพิ่มข้อมูลใหม่หรือไม่?</p>
+                    <button onclick="promptPinForAdd()" class="px-4 py-2 bg-yellow-500 hover:bg-yellow-600 text-white text-sm font-bold rounded shadow transition-colors flex items-center gap-1">
+                        <svg class="w-4 h-4" viewBox="0 0 20 20" fill="currentColor"><path fill-rule="evenodd" d="M10 3a1 1 0 011 1v5h5a1 1 0 110 2h-5v5a1 1 0 11-2 0v-5H4a1 1 0 110-2h5V4a1 1 0 011-1z" clip-rule="evenodd" /></svg>
+                        เพิ่มข้อมูลใหม่
+                    </button>
+                </div>
+            </div>
+
+            <!-- ส่วนแสดงผลลัพธ์ -->
+            <div id="resultCard" class="hidden mt-8 border-2 border-green-200 bg-green-50 rounded-xl p-6 relative shadow-inner">
+                <div class="absolute -top-4 right-6 bg-green-500 text-white px-4 py-1 rounded-full text-sm font-bold shadow">พบข้อมูลในระบบ</div>
+                
+                <button onclick="promptPin()" class="absolute top-6 right-6 flex items-center gap-1 text-sm bg-yellow-500 hover:bg-yellow-600 text-white px-3 py-1.5 rounded shadow transition-colors font-semibold">
+                    <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4" viewBox="0 0 20 20" fill="currentColor"><path d="M13.586 3.586a2 2 0 112.828 2.828l-.793.793-2.828-2.828.793-.793zM11.379 5.793L3 14.172V17h2.828l8.38-8.379-2.83-2.828z" /></svg>
+                    แก้ไข
+                </button>
+
+                <div class="grid grid-cols-1 md:grid-cols-2 gap-6 mt-4">
+                    <div class="space-y-4">
+                        <div>
+                            <p class="text-sm text-gray-500 font-medium">Part No:</p>
+                            <p id="resPartNo" class="text-xl font-bold text-gray-900">-</p>
+                        </div>
+                        <div>
+                            <p class="text-sm text-gray-500 font-medium">Spec / Value:</p>
+                            <div class="flex flex-wrap items-center gap-2 mt-1">
+                                <p id="resSpec" class="text-lg font-semibold text-blue-700 bg-blue-100 inline-block px-3 py-1 rounded-md">-</p>
+                                <p id="resTol" class="text-sm font-semibold text-orange-700 bg-orange-100 inline-block px-3 py-1 rounded-md hidden">-</p>
+                            </div>
+                        </div>
+                        <div class="flex gap-6">
+                            <div>
+                                <p class="text-sm text-gray-500 font-medium">Type (ชนิด):</p>
+                                <p id="resType" class="text-md text-gray-700">-</p>
+                            </div>
+                            <div>
+                                <p class="text-sm text-gray-500 font-medium">Size (ขนาด):</p>
+                                <p id="resSize" class="text-md text-gray-700">-</p>
+                            </div>
+                        </div>
+                        <div>
+                            <p class="text-sm text-gray-500 font-medium">คำอธิบายเพิ่มเติม:</p>
+                            <p id="resDesc" class="text-md text-gray-700 text-sm">-</p>
+                        </div>
+                    </div>
+
+                    <div class="bg-white p-5 rounded-lg border border-gray-200 shadow-sm flex flex-col justify-center items-center text-center">
+                        <p class="text-gray-500 font-bold mb-2">จุดตรวจสอบ (Marking Code)</p>
+                        <div class="text-4xl font-extrabold text-red-600 tracking-wider break-words w-full" id="resMarking">-</div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Modals (PIN & Edit Form) -->
+    <div id="pinModal" class="hidden fixed inset-0 bg-black bg-opacity-60 z-50 flex items-center justify-center p-4">
+        <div class="bg-white rounded-xl shadow-2xl p-6 w-full max-w-sm">
+            <h3 class="text-lg font-bold mb-2">🔒 ยืนยันตัวตน</h3>
+            <input type="password" id="pinInput" class="w-full border-2 border-gray-300 p-3 rounded-lg focus:border-blue-500 text-center text-xl mb-4" placeholder="••••">
+            <p id="pinErrorMsg" class="text-red-500 text-sm font-bold hidden mb-4 text-center">รหัสผ่านไม่ถูกต้อง!</p>
+            <div class="flex justify-end gap-2">
+                <button onclick="closePinModal()" class="px-4 py-2 bg-gray-200 rounded-lg w-full">ยกเลิก</button>
+                <button onclick="verifyPin()" class="px-4 py-2 bg-blue-600 text-white rounded-lg w-full">ยืนยัน</button>
+            </div>
+        </div>
+    </div>
+
+    <div id="editModal" class="hidden fixed inset-0 bg-black bg-opacity-60 z-50 flex items-center justify-center p-4">
+        <div class="bg-white rounded-xl shadow-2xl w-full max-w-lg overflow-hidden flex flex-col max-h-full">
+            <div class="bg-yellow-500 text-white p-4 font-bold flex justify-between items-center">
+                <span id="modalTitle">แก้ไขข้อมูลชิ้นงาน</span><button onclick="closeEditModal()" class="text-xl">&times;</button>
+            </div>
+            <div class="p-6 overflow-y-auto space-y-4">
+                <div><label class="text-sm font-bold">Part No.</label><input type="text" id="editPartNo" disabled class="w-full border p-2 bg-gray-100 font-bold text-gray-600"></div>
+                <div><label class="text-sm font-bold">Marking Code</label><input type="text" id="editMarking" class="w-full border-2 p-2"></div>
+                <div><label class="text-sm font-bold">Spec / Value</label><input type="text" id="editSpec" class="w-full border-2 p-2"></div>
+                <div class="flex gap-4">
+                    <div class="flex-1"><label class="text-sm font-bold">Tol (+%)</label><input type="text" id="editTolPlus" class="w-full border-2 p-2"></div>
+                    <div class="flex-1"><label class="text-sm font-bold">Tol (-%)</label><input type="text" id="editTolMinus" class="w-full border-2 p-2"></div>
+                </div>
+                <div class="flex gap-4">
+                    <div class="flex-1"><label class="text-sm font-bold">Type</label><input type="text" id="editType" class="w-full border-2 p-2"></div>
+                    <div class="flex-1"><label class="text-sm font-bold">Size</label><input type="text" id="editSize" class="w-full border-2 p-2"></div>
+                </div>
+                <div><label class="text-sm font-bold">Description</label><textarea id="editDesc" class="w-full border-2 p-2"></textarea></div>
+            </div>
+            <div class="bg-gray-50 p-4 border-t flex justify-end gap-2">
+                <button onclick="closeEditModal()" class="px-4 py-2 bg-gray-200 rounded-lg font-bold">ยกเลิก</button>
+                <button id="btnSaveEdit" onclick="saveEditData()" class="px-6 py-2 bg-yellow-500 text-white rounded-lg font-bold">บันทึกข้อมูล</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Scanner Modal (หน้าต่างสำหรับแสดงกล้อง) -->
+    <div id="scannerModal" class="hidden fixed inset-0 bg-black bg-opacity-90 z-[70] flex items-center justify-center p-4">
+        <div class="bg-white rounded-xl shadow-2xl p-4 w-full max-w-md flex flex-col">
+            <div class="flex justify-between items-center mb-4">
+                <h3 class="text-lg font-bold">📷 สแกนบาร์โค้ด / QR Code</h3>
+                <button onclick="closeScanner()" class="text-gray-400 hover:text-red-500 font-bold text-3xl">&times;</button>
+            </div>
+            <!-- พื้นที่แสดงวิดีโอจากกล้อง -->
+            <div id="reader" class="w-full bg-gray-100 rounded-lg overflow-hidden border-2 border-gray-200"></div>
+            <button onclick="closeScanner()" class="mt-4 px-4 py-3 bg-red-500 hover:bg-red-600 text-white rounded-lg font-bold w-full transition-colors">ยกเลิก / ปิดกล้อง</button>
+        </div>
+    </div>
+
+    <!-- Custom Alert Modal แทนการใช้ alert() แบบปกติ -->
+    <div id="customAlert" class="hidden fixed inset-0 bg-black bg-opacity-60 z-[60] flex items-center justify-center p-4">
+        <div class="bg-white rounded-xl shadow-2xl p-6 w-full max-w-sm text-center">
+            <div id="alertIcon" class="mx-auto flex items-center justify-center h-12 w-12 rounded-full mb-4"></div>
+            <p id="customAlertMessage" class="text-lg font-bold mb-6 text-gray-800"></p>
+            <button onclick="closeCustomAlert()" class="px-6 py-2 w-full bg-blue-600 hover:bg-blue-700 text-white rounded-lg font-bold transition-colors">ตกลง</button>
+        </div>
+    </div>
+
+    <script>
+        // =======================================================================
+        // ตั้งค่า URL ของ Web App จาก Google Apps Script ที่ Deploy เสร็จแล้ว ตรงนี้
+        // =======================================================================
+        const API_URL = "นำ_WEB_APP_URL_มาใส่ที่นี่"; // <--- ใส่ URL ตรงนี้
+        
+        let currentUsedPin = ""; 
+        
+        const inputElement = document.getElementById('partInput');
+        const searchBtn = document.getElementById('searchBtn');
+        const searchBtnText = document.getElementById('searchBtnText');
+
+        let currentEditingPartNo = "";
+        let isAddNew = false;
+        
+        // ตัวแปรสำหรับเก็บระบบสแกนแบบ Core API (เปิดกล้องทันที)
+        let html5QrCode = null;
+
+        window.onload = () => inputElement.focus();
+
+        // ฟังก์ชันระบบแจ้งเตือนแบบกำหนดเอง แทนการใช้ alert()
+        function showMessage(msg, type = 'info') {
+            const alertBox = document.getElementById('customAlert');
+            const alertMsg = document.getElementById('customAlertMessage');
+            const alertIcon = document.getElementById('alertIcon');
+            
+            alertMsg.innerText = msg;
+            
+            if (type === 'success') {
+                alertIcon.className = 'mx-auto flex items-center justify-center h-12 w-12 rounded-full bg-green-100 text-green-600 mb-4';
+                alertIcon.innerHTML = '<svg class="w-8 h-8" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7"></path></svg>';
+            } else if (type === 'error') {
+                alertIcon.className = 'mx-auto flex items-center justify-center h-12 w-12 rounded-full bg-red-100 text-red-600 mb-4';
+                alertIcon.innerHTML = '<svg class="w-8 h-8" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"></path></svg>';
+            } else {
+                alertIcon.className = 'mx-auto flex items-center justify-center h-12 w-12 rounded-full bg-blue-100 text-blue-600 mb-4';
+                alertIcon.innerHTML = '<svg class="w-8 h-8" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"></path></svg>';
+            }
+            
+            alertBox.classList.remove('hidden');
+        }
+
+        function closeCustomAlert() {
+            document.getElementById('customAlert').classList.add('hidden');
+            inputElement.focus();
+        }
+
+        // --- ฟังก์ชันจัดการกล้องสแกนบาร์โค้ด ---
+        function openScanner() {
+            document.getElementById('scannerModal').classList.remove('hidden');
+            
+            if (!html5QrCode) {
+                html5QrCode = new Html5Qrcode("reader");
+            }
+            
+            // สั่งเริ่มทำงานกล้องหลัง (environment) ทันที
+            html5QrCode.start(
+                { facingMode: "environment" }, // บังคับใช้กล้องหลัง
+                {
+                    fps: 10,    // ความเร็วในการสแกน 10 เฟรมต่อวินาที
+                    qrbox: { width: 250, height: 150 } // ขนาดกรอบโฟกัสแนวนอนสำหรับบาร์โค้ด
+                },
+                onScanSuccess,
+                onScanFailure
+            ).catch((err) => {
+                // หากถูกบล็อกหรือเกิดข้อผิดพลาด ให้ปิดหน้าต่างและแจ้งเตือน
+                closeScanner();
+                console.error("Camera Error:", err);
+                showMessage("ไม่สามารถเปิดกล้องได้!\nกรุณาตรวจสอบว่า\n1. คุณได้กดยอมรับ (Allow) ให้เข้าถึงกล้องแล้ว\n2. เว็บต้องเปิดผ่าน HTTPS เท่านั้น (ถ้าเปิดไฟล์ HTML ตรงๆ บนแท็บเล็ตจะถูกบล็อก)", "error");
+            });
+        }
+
+        function closeScanner() {
+            document.getElementById('scannerModal').classList.add('hidden');
+            // เช็คว่าถ้ากล้องกำลังทำงานอยู่ ให้สั่งปิดกล้อง
+            if (html5QrCode && html5QrCode.isScanning) {
+                html5QrCode.stop().catch(error => {
+                    console.error("Failed to stop scanner", error);
+                });
+            }
+        }
+
+        function onScanSuccess(decodedText, decodedResult) {
+            // เมื่อสแกนเจอข้อมูล จะเข้าฟังก์ชันนี้
+            closeScanner(); // ปิดหน้าต่างกล้อง
+            
+            let partNo = decodedText.trim();
+            if (partNo.includes('{')) {
+                partNo = partNo.split('{')[0].trim();
+            }
+            
+            // นำค่าที่สแกนได้ไปใส่ในช่องกรอกข้อมูล
+            inputElement.value = partNo;
+            
+            // สั่งให้กดปุ่มค้นหาอัตโนมัติ
+            searchPart();
+        }
+
+        function onScanFailure(error) {
+            // สแกนยังไม่เจอ ไม่ต้องทำอะไร (ทำงานเบื้องหลังไปเรื่อยๆ)
+        }
+        // ------------------------------------
+
+        // --- ฟังก์ชันติดต่อ API ฝั่ง Backend ด้วย fetch() ---
+        async function fetchFromGAS(payload) {
+            if (API_URL === "นำ_WEB_APP_URL_มาใส่ที่นี่") {
+                throw new Error("กรุณาใส่ API_URL ในโค้ดก่อนใช้งาน");
+            }
+            
+            try {
+                // ส่งแบบ text/plain เพื่อป้องกันปัญหา CORS preflight request
+                const response = await fetch(API_URL, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+                    body: JSON.stringify(payload),
+                    redirect: 'follow'
+                });
+                
+                if (!response.ok) throw new Error("การเชื่อมต่อมีปัญหา");
+                return await response.json();
+            } catch (error) {
+                throw error;
+            }
+        }
+
+        async function searchPart() {
+            const rawValue = inputElement.value.trim(); 
+            if (rawValue === '') {
+                showMessage("กรุณาระบุ Part No. ก่อนครับ", "error");
+                return;
+            }
+
+            let partNo = rawValue.includes('{') ? rawValue.split('{')[0].trim() : rawValue;
+            inputElement.value = partNo;
+            
+            setLoadingState(true);
+
+            try {
+                // ส่งคำสั่งค้นหาไปที่ API
+                const data = await fetchFromGAS({ action: 'search', partNo: partNo });
+                
+                setLoadingState(false);
+                
+                if (data.status === "found") {
+                    displayResult(partNo, data.data);
+                } else if (data.status === "error") {
+                    showError("ข้อผิดพลาดฝั่งเซิร์ฟเวอร์: " + data.message);
+                } else {
+                    currentEditingPartNo = partNo;
+                    showError(`ไม่พบข้อมูล Part No: "${partNo}" ในระบบ`, partNo);
+                }
+                inputElement.select();
+                
+            } catch (error) {
+                setLoadingState(false);
+                showError("ไม่สามารถเชื่อมต่อฐานข้อมูลได้: " + error.message);
+                inputElement.select();
+            }
+        }
+
+        function setLoadingState(isLoading) {
+            inputElement.disabled = isLoading;
+            searchBtn.disabled = isLoading;
+            if (isLoading) {
+                searchBtnText.innerHTML = `<div class="spinner"></div> กำลังหา...`;
+            } else {
+                searchBtnText.innerHTML = `ตรวจสอบ`;
+            }
+        }
+
+        function displayResult(partNo, data) {
+            document.getElementById('errorMessage').classList.add('hidden');
+            document.getElementById('addNewPartBox').classList.add('hidden');
+            document.getElementById('resPartNo').innerText = partNo;
+            document.getElementById('resMarking').innerText = data.marking;
+            document.getElementById('resSpec').innerText = data.spec;
+
+            const resTol = document.getElementById('resTol');
+            let tolText = "";
+            if (data.tolPlus !== "-" && data.tolMinus !== "-") tolText = `+${data.tolPlus}% / -${data.tolMinus}%`;
+            else if (data.tolPlus !== "-") tolText = `+${data.tolPlus}%`;
+            else if (data.tolMinus !== "-") tolText = `-${data.tolMinus}%`;
+            
+            if (tolText) {
+                resTol.innerText = tolText;
+                resTol.classList.remove('hidden');
+            } else {
+                resTol.classList.add('hidden');
+            }
+
+            document.getElementById('resType').innerText = data.type;
+            document.getElementById('resSize').innerText = data.size;
+            document.getElementById('resDesc').innerText = data.desc;
+            document.getElementById('resultCard').classList.remove('hidden');
+        }
+
+        function showError(msg, partNo = null) {
+            document.getElementById('resultCard').classList.add('hidden');
+            document.getElementById('errorText').innerText = msg;
+            
+            const addNewPartBox = document.getElementById('addNewPartBox');
+            if (partNo) {
+                document.getElementById('newPartNoLabel').innerText = partNo;
+                addNewPartBox.classList.remove('hidden');
+            } else {
+                addNewPartBox.classList.add('hidden');
+            }
+            
+            document.getElementById('errorMessage').classList.remove('hidden');
+        }
+
+        inputElement.addEventListener('keypress', function(event) {
+            if (event.key === 'Enter') { event.preventDefault(); searchPart(); }
+        });
+
+        function promptPin() {
+            isAddNew = false;
+            currentEditingPartNo = document.getElementById('resPartNo').innerText;
+            document.getElementById('pinInput').value = '';
+            document.getElementById('pinErrorMsg').classList.add('hidden');
+            document.getElementById('pinModal').classList.remove('hidden');
+            setTimeout(() => document.getElementById('pinInput').focus(), 100);
+        }
+        
+        function promptPinForAdd() {
+            isAddNew = true;
+            document.getElementById('pinInput').value = '';
+            document.getElementById('pinErrorMsg').classList.add('hidden');
+            document.getElementById('pinModal').classList.remove('hidden');
+            setTimeout(() => document.getElementById('pinInput').focus(), 100);
+        }
+        
+        function closePinModal() { document.getElementById('pinModal').classList.add('hidden'); inputElement.focus(); }
+        
+        async function verifyPin() {
+            const enteredPin = document.getElementById('pinInput').value.trim();
+            if (!enteredPin) return;
+
+            const btn = document.querySelector('#pinModal button:last-child');
+            const originalText = btn.innerText;
+            btn.innerText = 'กำลังตรวจสอบ...';
+            btn.disabled = true;
+            document.getElementById('pinErrorMsg').classList.add('hidden');
+
+            try {
+                // ส่งรหัสไปตรวจสอบที่เซิร์ฟเวอร์ Google Apps Script
+                const response = await fetchFromGAS({ action: 'verifyPin', pin: enteredPin });
+                
+                if (response.status === 'success') {
+                    currentUsedPin = enteredPin; 
+                    closePinModal(); 
+                    if (isAddNew) { openAddForm(); } else { openEditForm(); }
+                } else {
+                    document.getElementById('pinErrorMsg').innerText = response.message || 'รหัสผ่านไม่ถูกต้อง!';
+                    document.getElementById('pinErrorMsg').classList.remove('hidden');
+                }
+            } catch (error) {
+                document.getElementById('pinErrorMsg').innerText = 'ไม่สามารถเชื่อมต่อเซิร์ฟเวอร์ได้';
+                document.getElementById('pinErrorMsg').classList.remove('hidden');
+            } finally {
+                btn.innerText = originalText;
+                btn.disabled = false;
+            }
+        }
+        
+        document.getElementById('pinInput').addEventListener('keypress', function(e) { if (e.key === 'Enter') verifyPin(); });
+
+        function openAddForm() {
+            document.getElementById('modalTitle').innerText = "เพิ่มข้อมูลชิ้นงานใหม่";
+            document.getElementById('editPartNo').value = currentEditingPartNo;
+            document.getElementById('editMarking').value = "";
+            document.getElementById('editSpec').value = "";
+            document.getElementById('editTolPlus').value = "";
+            document.getElementById('editTolMinus').value = "";
+            document.getElementById('editType').value = "";
+            document.getElementById('editSize').value = "";
+            document.getElementById('editDesc').value = "";
+            document.getElementById('editModal').classList.remove('hidden');
+            setTimeout(() => document.getElementById('editMarking').focus(), 100);
+        }
+
+        function openEditForm() {
+            document.getElementById('modalTitle').innerText = "แก้ไขข้อมูลชิ้นงาน";
+            document.getElementById('editPartNo').value = document.getElementById('resPartNo').innerText;
+            document.getElementById('editMarking').value = document.getElementById('resMarking').innerText !== "-" ? document.getElementById('resMarking').innerText : "";
+            document.getElementById('editSpec').value = document.getElementById('resSpec').innerText !== "-" ? document.getElementById('resSpec').innerText : "";
+            
+            const tolText = document.getElementById('resTol').innerText;
+            let tPlus = "", tMinus = "";
+            if(tolText !== "-") {
+                if(tolText.includes('+')) tPlus = tolText.split('+')[1].split('%')[0].trim();
+                if(tolText.includes('-')) tMinus = tolText.split('-')[1].split('%')[0].trim();
+            }
+            document.getElementById('editTolPlus').value = tPlus;
+            document.getElementById('editTolMinus').value = tMinus;
+            
+            document.getElementById('editType').value = document.getElementById('resType').innerText !== "-" ? document.getElementById('resType').innerText : "";
+            document.getElementById('editSize').value = document.getElementById('resSize').innerText !== "-" ? document.getElementById('resSize').innerText : "";
+            document.getElementById('editDesc').value = document.getElementById('resDesc').innerText !== "-" ? document.getElementById('resDesc').innerText : "";
+            document.getElementById('editModal').classList.remove('hidden');
+        }
+        
+        function closeEditModal() { document.getElementById('editModal').classList.add('hidden'); inputElement.focus(); }
+        
+        async function saveEditData() {
+            const btnSave = document.getElementById('btnSaveEdit');
+            const partNo = document.getElementById('editPartNo').value;
+            
+            const newData = {
+                marking: document.getElementById('editMarking').value.trim() || "-",
+                spec: document.getElementById('editSpec').value.trim() || "-",
+                tolPlus: document.getElementById('editTolPlus').value.trim() || "-",
+                tolMinus: document.getElementById('editTolMinus').value.trim() || "-",
+                type: document.getElementById('editType').value.trim() || "-",
+                size: document.getElementById('editSize').value.trim() || "-",
+                desc: document.getElementById('editDesc').value.trim() || "-",
+                updatedByPin: currentUsedPin 
+            };
+
+            btnSave.disabled = true; btnSave.innerHTML = `กำลังบันทึก...`;
+            
+            try {
+                // เลือก action ตามว่าเป็นการเพิ่มใหม่หรืออัปเดตของเดิม
+                const actionType = isAddNew ? 'add' : 'update';
+                
+                // ยิงข้อมูลไปที่ API
+                const response = await fetchFromGAS({ 
+                    action: actionType, 
+                    partNo: partNo, 
+                    newData: newData 
+                });
+                
+                if (response.status === "success") {
+                    closeEditModal();
+                    displayResult(partNo, newData);
+                    
+                    const msg = isAddNew ? "เพิ่มข้อมูลชิ้นงานใหม่เรียบร้อยแล้ว!" : "แก้ไขข้อมูลเรียบร้อยแล้ว!";
+                    showMessage(msg, "success");
+                } else {
+                    throw new Error(response.message || "เกิดข้อผิดพลาดบางอย่าง");
+                }
+            } catch (error) {
+                showMessage("บันทึกไม่สำเร็จ: " + error.message, "error");
+            } finally {
+                btnSave.disabled = false; 
+                btnSave.innerHTML = `บันทึกข้อมูล`;
+            }
+        }
+    </script>
+</body>
+</html>
